@@ -42,7 +42,8 @@ Your stats and the full duel history are readable on-chain (`playerStats`, `duel
 | --- | --- |
 | Network | Sepolia testnet (chainId 11155111) |
 | Contract | `SealedDiceDuel` — address: **TODO after deploy** |
-| Frontend | `frontend/index.html` (static, no build step) |
+| Frontend | https://mulaidariawal2405-svg.github.io/sealed-dice-duel/ (GitHub Pages, `gh-pages` branch) |
+| Repo | https://github.com/mulaidariawal2405-svg/sealed-dice-duel |
 | Deployer | fresh wallet created for this program only (see `keys/`, never committed) |
 
 ## Run it
