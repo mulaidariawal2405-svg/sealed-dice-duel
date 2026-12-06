@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Sealed Dice Duel - Confidential Dice Game on Zama FHEVM</title>
+<style>
+  :root { --bg:#0d1117; --card:#161b22; --line:#30363d; --text:#e6edf3; --muted:#8b949e; --accent:#f2c94c; --green:#3fb950; --red:#f85149; --blue:#58a6ff; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  .wrap { max-width:860px; margin:0 auto; padding:24px 16px 64px; }
+  h1 { font-size:28px; margin:8px 0 4px; }
+  h1 span { color:var(--accent); }
+  .sub { color:var(--muted); margin:0 0 20px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px; margin-bottom:16px; }
+  .row { display:flex; gap:12px; flex-wrap:wrap; align-items:center; }
+  button { background:var(--accent); color:#111; border:0; border-radius:8px; padding:10px 18px; font-size:15px; font-weight:700; cursor:pointer; }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  button.secondary { background:transparent; color:var(--text); border:1px solid var(--line); }
+  .dice { font-size:64px; line-height:1; }
+  .dice.sealed { color:var(--muted); }
+  .duel-box { display:flex; gap:28px; align-items:center; justify-content:center; padding:12px 0; }
+  .die { text-align:center; }
+  .die .lbl { font-size:13px; color:var(--muted); margin-top:6px; }
+  .vs { font-size:22px; color:var(--muted); font-weight:700; }
+  .result { text-align:center; font-size:22px; font-weight:800; padding:8px 0 2px; }
+  .result.win { color:var(--green); } .result.lose { color:var(--red); } .result.tie { color:var(--blue); }
+  .muted { color:var(--muted); font-size:14px; }
+  .mono { font-family:ui-monospace,Menlo,Consolas,monospace; font-size:13px; word-break:break-all; }
+  .steps { display:flex; gap:8px; margin:12px 0; }
+  .step { flex:1; text-align:center; padding:8px 4px; border:1px solid var(--line); border-radius:8px; font-size:13px; color:var(--muted); }
+  .step.active { border-color:var(--accent); color:var(--accent); font-weight:700; }
+  .step.done { border-color:var(--green); color:var(--green); }
+  #log { white-space:pre-wrap; font-family:ui-monospace,Menlo,Consolas,monospace; font-size:12.5px; color:var(--muted); max-height:180px; overflow:auto; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  td, th { padding:6px 8px; border-bottom:1px solid var(--line); text-align:left; }
+  th { color:var(--muted); font-weight:600; }
+  a { color:var(--blue); }
+  .badge { display:inline-block; padding:2px 8px; border-radius:999px; font-size:12px; font-weight:700; }
+  .badge.sealed { background:#30363d; color:#e6edf3; }
+  .badge.revealed { background:#1f3a5f; color:#79c0ff; }
+  .badge.final { background:#1f4d2e; color:#56d364; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>&#127922; Sealed <span>Dice Duel</span></h1>
+  <p class="sub">A confidential dice game on the Zama Protocol (FHEVM, Sepolia testnet). Both dice are drawn
+  on-chain, encrypted, and sealed &mdash; nobody can see them until the duel is revealed. The winner is
+  decided while everything is still encrypted. Built for the Zama Developer Program, Season 5: Confidential Gaming.</p>
+
+  <div class="card">
+    <div class="row">
+      <button id="connectBtn" onclick="connectWallet()">Connect wallet</button>
+      <span id="walletInfo" class="muted">Not connected. Sepolia testnet, no real money.</span>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <span class="muted">Contract:</span>
+      <span id="contractAddr" class="mono"></span>
+      <a id="etherscanLink" href="#" target="_blank" rel="noopener">Etherscan</a>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="steps">
+      <div class="step" id="step1">1. Roll (sealed)</div>
+      <div class="step" id="step2">2. Reveal</div>
+      <div class="step" id="step3">3. Finalize</div>
+    </div>
+    <div class="duel-box">
+      <div class="die"><div class="dice sealed" id="playerDie">&#10067;</div><div class="lbl">YOU</div></div>
+      <div class="vs">VS</div>
+      <div class="die"><div class="dice sealed" id="houseDie">&#10067;</div><div class="lbl">HOUSE</div></div>
+    </div>
+    <div class="result" id="resultLine"></div>
+    <div style="text-align:center; margin:6px 0 2px;"><span id="duelBadge" class="badge sealed">NO DUEL YET</span></div>
+    <div class="row" style="justify-content:center; margin-top:12px;">
+      <button id="rollBtn" onclick="rollDuel()" disabled>Roll the dice</button>
+      <button id="revealBtn" class="secondary" onclick="revealDuel()" disabled>Reveal</button>
+      <button id="finalizeBtn" class="secondary" onclick="finalizeDuel()" disabled>Finalize on-chain</button>
+    </div>
+    <p class="muted" style="text-align:center; margin:10px 0 0;">Free to play, testnet only. Roll draws both dice encrypted in one
+    transaction. Reveal makes them publicly decryptable. Finalize verifies the KMS proof on-chain and records your stats.</p>
+  </div>
+
+  <div class="card">
+    <h3 style="margin:0 0 8px;">Your stats</h3>
+    <div id="myStats" class="muted">Connect your wallet to see your stats.</div>
+    <h3 style="margin:16px 0 8px;">Recent duels</h3>
+    <table><thead><tr><th>#</th><th>Player</th><th>You</th><th>House</th><th>Result</th></tr></thead>
+    <tbody id="recentDuels"><tr><td colspan="5" class="muted">Loading&hellip;</td></tr></tbody></table>
+  </div>
+
+  <div class="card">
+    <h3 style="margin:0 0 8px;">How it works</h3>
+    <ol class="muted" style="margin:0; padding-left:20px; line-height:1.7;">
+      <li><b>Roll:</b> the contract draws your die and the house die with <span class="mono">FHE.randEuint8()</span> and stores both as <span class="mono">euint8</span> ciphertexts. The winner is computed on encrypted data (<span class="mono">FHE.gt</span> / <span class="mono">FHE.eq</span> / <span class="mono">FHE.select</span>). Nobody, not even you, can see the dice yet.</li>
+      <li><b>Reveal:</b> <span class="mono">revealDuel()</span> calls <span class="mono">FHE.makePubliclyDecryptable()</span> on both dice and the outcome. Only now can the Relayer decrypt them.</li>
+      <li><b>Finalize:</b> the browser decrypts the dice off-chain with the Relayer SDK (<span class="mono">publicDecrypt</span>) and submits the values plus the KMS proof. The contract verifies the proof with <span class="mono">FHE.checkSignatures()</span>, stores the plaintext result, and updates your on-chain stats.</li>
+    </ol>
+    <p class="muted">Why FHE matters: on a transparent chain both dice would be visible the moment they are drawn, so a player who sees the house roll a 6 could refuse to play. Here the dice are sealed in one atomic transaction and the outcome is fixed before anything is revealed.</p>
+  </div>
+
+  <div class="card">
+    <h3 style="margin:0 0 8px;">Activity log</h3>
+    <div id="log"></div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/ethers@6.16.0/dist/ethers.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@zama-fhe/relayer-sdk@0.4.1/bundle/relayer-sdk-js.umd.cjs"></script>
+<script src="./abi.js"></script>
+<script>
+// === CONFIG: fill in after Sepolia deploy ===
+const CONTRACT_ADDRESS = "0x0000000000000000000000000000000000000000"; // TODO: deployed SealedDiceDuel address
+const SEPOLIA_CHAIN_ID = 11155111;
+const SEPOLIA_RPC_URL = "https://ethereum-sepolia-rpc.publicnode.com";
+const DICE_FACES = ["", "\u2680", "\u2681", "\u2682", "\u2683", "\u2684", "\u2685"];
+
+let provider, signer, userAddress, contract, readContract, fhevmInstance;
+let currentDuelId = null, currentHandles = null, currentClear = null;
+
+function log(msg) {
+  const el = document.getElementById("log");
+  el.textContent += "[" + new Date().toLocaleTimeString() + "] " + msg + "\n";
+  el.scrollTop = el.scrollHeight;
+}
+function setStep(n) {
+  for (let i = 1; i <= 3; i++) {
+    const s = document.getElementById("step" + i);
+    s.classList.remove("active", "done");
+    if (i < n) s.classList.add("done");
+    if (i === n) s.classList.add("active");
+  }
+}
+function setDice(player, house, sealed) {
+  const pd = document.getElementById("playerDie"), hd = document.getElementById("houseDie");
+  pd.textContent = sealed ? "\u2753" : (DICE_FACES[player] || "?");
+  hd.textContent = sealed ? "\u2753" : (DICE_FACES[house] || "?");
+  pd.classList.toggle("sealed", !!sealed);
+  hd.classList.toggle("sealed", !!sealed);
+}
+function setBadge(text, cls) {
+  const b = document.getElementById("duelBadge");
+  b.textContent = text; b.className = "badge " + cls;
+}
+
+async function initFhevm() {
+  if (fhevmInstance) return fhevmInstance;
+  log("Initializing Zama Relayer SDK...");
+  await window.relayerSDK.initSDK();
+  fhevmInstance = await window.relayerSDK.createInstance({
+    ...window.relayerSDK.SepoliaConfig,
+    network: SEPOLIA_RPC_URL,
+  });
+  log("Relayer SDK ready (Sepolia).");
+  return fhevmInstance;
+}
+
+async function connectWallet() {
+  if (!window.ethereum) { alert("No wallet found. Install MetaMask and try again."); return; }
+  try {
+    provider = new ethers.BrowserProvider(window.ethereum);
+    const network = await provider.getNetwork();
+    if (Number(network.chainId) !== SEPOLIA_CHAIN_ID) {
+      try {
+        await window.ethereum.request({ method: "wallet_switchEthereumChain", params: [{ chainId: "0xaa36a7" }] });
+      } catch (e) {
+        await window.ethereum.request({ method: "wallet_addEthereumChain", params: [{
+          chainId: "0xaa36a7", chainName: "Sepolia", nativeCurrency: { name: "Sepolia ETH", symbol: "ETH", decimals: 18 },
+          rpcUrls: [SEPOLIA_RPC_URL], blockExplorerUrls: ["https://sepolia.etherscan.io"],
+        }]});
+      }
+      provider = new ethers.BrowserProvider(window.ethereum);
+    }
+    signer = await provider.getSigner();
+    userAddress = await signer.getAddress();
+    contract = new ethers.Contract(CONTRACT_ADDRESS, SEALED_DICE_DUEL_ABI, signer);
+    document.getElementById("walletInfo").textContent = "Connected: " + userAddress;
+    document.getElementById("rollBtn").disabled = false;
+    document.getElementById("connectBtn").disabled = true;
+    log("Wallet connected: " + userAddress);
+    await loadStats();
+  } catch (err) { log("Connect failed: " + (err && err.message ? err.message : err)); }
+}
+
+async function readOnly() {
+  if (!readContract) {
+    readContract = new ethers.Contract(CONTRACT_ADDRESS, SEALED_DICE_DUEL_ABI, new ethers.JsonRpcProvider(SEPOLIA_RPC_URL));
+  }
+  return readContract;
+}
+
+async function rollDuel() {
+  try {
+    setStep(1);
+    document.getElementById("rollBtn").disabled = true;
+    log("Rolling... drawing both dice encrypted on-chain.");
+    const tx = await contract.rollDuel();
+    log("rollDuel tx: " + tx.hash);
+    const receipt = await tx.wait();
+    const iface = new ethers.Interface(SEALED_DICE_DUEL_ABI);
+    for (const l of receipt.logs) {
+      try {
+        const parsed = iface.parseLog(l);
+        if (parsed && parsed.name === "DuelRolled") { currentDuelId = Number(parsed.args.duelId); }
+      } catch (e) { /* not our event */ }
+    }
+    if (currentDuelId === null) currentDuelId = Number(await contract.nextDuelId()) - 1;
+    setDice(0, 0, true);
+    document.getElementById("resultLine").textContent = "";
+    setBadge("DUEL #" + currentDuelId + " - SEALED", "sealed");
+    document.getElementById("revealBtn").disabled = false;
+    log("Duel #" + currentDuelId + " rolled. Both dice are sealed ciphertexts now.");
+    await loadRecentDuels();
+  } catch (err) {
+    log("Roll failed: " + (err && err.message ? err.message : err));
+    document.getElementById("rollBtn").disabled = false;
+  }
+}
+
+async function revealDuel() {
+  try {
+    setStep(2);
+    document.getElementById("revealBtn").disabled = true;
+    log("Revealing duel #" + currentDuelId + " (makePubliclyDecryptable)...");
+    const tx = await contract.revealDuel(currentDuelId);
+    log("revealDuel tx: " + tx.hash);
+    await tx.wait();
+    const rc = await readOnly();
+    currentHandles = [
+      await rc.getPlayerDie(currentDuelId),
+      await rc.getHouseDie(currentDuelId),
+      await rc.getOutcome(currentDuelId),
+    ];
+    setBadge("DUEL #" + currentDuelId + " - REVEALED, decrypting...", "revealed");
+    log("Dice are now publicly decryptable. Decrypting via Relayer...");
+    const inst = await initFhevm();
+    const res = await inst.publicDecrypt(currentHandles);
+    currentClear = {
+      playerDie: Number(res.clearValues[currentHandles[0]]),
+      houseDie: Number(res.clearValues[currentHandles[1]]),
+      outcome: Number(res.clearValues[currentHandles[2]]),
+      proof: res.decryptionProof,
+    };
+    setDice(currentClear.playerDie, currentClear.houseDie, false);
+    log("Decrypted: you " + currentClear.playerDie + " vs house " + currentClear.houseDie +
+        " (outcome " + currentClear.outcome + ": 0=lose, 1=tie, 2=win).");
+    document.getElementById("finalizeBtn").disabled = false;
+  } catch (err) {
+    log("Reveal failed: " + (err && err.message ? err.message : err));
+    document.getElementById("revealBtn").disabled = false;
+  }
+}
+
+async function finalizeDuel() {
+  try {
+    setStep(3);
+    document.getElementById("finalizeBtn").disabled = true;
+    log("Finalizing duel #" + currentDuelId + " with KMS proof (checkSignatures on-chain)...");
+    const tx = await contract.finalizeDuel(
+      currentDuelId, currentClear.playerDie, currentClear.houseDie, currentClear.outcome, currentClear.proof);
+    log("finalizeDuel tx: " + tx.hash);
+    await tx.wait();
+    const line = document.getElementById("resultLine");
+    if (currentClear.outcome === 2) { line.textContent = "YOU WIN!"; line.className = "result win"; }
+    else if (currentClear.outcome === 1) { line.textContent = "TIE"; line.className = "result tie"; }
+    else { line.textContent = "HOUSE WINS"; line.className = "result lose"; }
+    setBadge("DUEL #" + currentDuelId + " - FINALIZED ON-CHAIN", "final");
+    setStep(4);
+    log("Finalized. Result recorded on-chain.");
+    document.getElementById("rollBtn").disabled = false;
+    currentDuelId = null; currentHandles = null; currentClear = null;
+    await loadStats();
+    await loadRecentDuels();
+  } catch (err) {
+    log("Finalize failed: " + (err && err.message ? err.message : err));
+    document.getElementById("finalizeBtn").disabled = false;
+  }
+}
+
+async function loadStats() {
+  try {
+    const rc = await readOnly();
+    const total = await rc.totalDuels();
+    if (userAddress) {
+      const s = await rc.playerStats(userAddress);
+      document.getElementById("myStats").innerHTML =
+        "Played <b>" + s.played + "</b> &nbsp; Wins <b>" + s.wins + "</b> &nbsp; Losses <b>" + s.losses +
+        "</b> &nbsp; Ties <b>" + s.ties + "</b> &nbsp;|&nbsp; Total duels on-chain: <b>" + total + "</b>";
+    } else {
+      document.getElementById("myStats").textContent = "Total duels on-chain: " + total;
+    }
+  } catch (err) { log("Stats load failed: " + err.message); }
+}
+
+async function loadRecentDuels() {
+  try {
+    const rc = await readOnly();
+    const total = Number(await rc.totalDuels());
+    const rows = [];
+    for (let id = Math.max(0, total - 8); id < total; id++) {
+      const d = await rc.duels(id);
+      const state = Number(d.state);
+      const res = state === 2 ? (Number(d.outcome) === 2 ? "Win" : Number(d.outcome) === 1 ? "Tie" : "Lose") : (state === 1 ? "Revealed" : "Sealed");
+      rows.push("<tr><td>#" + id + "</td><td class='mono'>" + d.player.slice(0, 6) + "..." + d.player.slice(-4) +
+        "</td><td>" + (state === 2 ? d.playerDie : "?") + "</td><td>" + (state === 2 ? d.houseDie : "?") +
+        "</td><td>" + res + "</td></tr>");
+    }
+    document.getElementById("recentDuels").innerHTML =
+      rows.length ? rows.reverse().join("") : "<tr><td colspan='5' class='muted'>No duels yet. Be the first to roll!</td></tr>";
+  } catch (err) { log("Recent duels load failed: " + err.message); }
+}
+
+document.getElementById("contractAddr").textContent = CONTRACT_ADDRESS;
+document.getElementById("etherscanLink").href = "https://sepolia.etherscan.io/address/" + CONTRACT_ADDRESS;
+if (CONTRACT_ADDRESS === "0x0000000000000000000000000000000000000000") {
+  log("Contract address not set yet: deploy first, then set CONTRACT_ADDRESS in index.html.");
+}
+loadStats();
+loadRecentDuels();
+</script>
+</body>
+</html>
